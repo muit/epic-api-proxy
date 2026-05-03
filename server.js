@@ -13,6 +13,8 @@ fastify.register(replyFrom);
 fastify.all('*', async (request, reply) => {
   const url = new URL(request.url, `https://api.epicgames.dev`);
 
+  url.pathname = url.pathname.slice(5); // Remove '/epic' from the start
+
   if (url.pathname === '/oauth/v2/.well-known/openid-configuration') {
     // Modify epic´s openid'configuration to look like ours (proxied)
 
