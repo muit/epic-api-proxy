@@ -17,18 +17,18 @@ fastify.all('*', async (request, reply) => {
 
   if (url.pathname === '/oauth/v2/.well-known/openid-configuration') {
     // Modify epic´s openid'configuration to look like ours (proxied)
-
-    // Replace paths to those of this fake api
     if (request.body && typeof request.body === 'object') {
+      // Replace paths to those of this fake api
       for (const key in request.body) {
         if (typeof request.body[key] === 'string') {
           request.body[key] = request.body[key].replace('api.epicgames.dev/epic/oauth/v2', 'lab.piperift.com/epic');
         }
       }
-    }
-    // May not be needed but add this if missing
-    if (!request.body.token_endpoint_auth_methods_supported) {
-      request.body["token_endpoint_auth_methods_supported"] = "client_secret_basic";
+
+      // May not be needed but add this if missing
+      if (!request.body.token_endpoint_auth_methods_supported) {
+        request.body["token_endpoint_auth_methods_supported"] = "client_secret_basic";
+      }
     }
   }
   else if (url.pathname === '/api/oauth/v2/token') {
@@ -48,6 +48,7 @@ fastify.all('*', async (request, reply) => {
   return reply.from(`https://api.epicgames.dev${request.url}`, {
     method: request.method,
     headers: request.headers,
+    body: request.body,
   });
 });
 
