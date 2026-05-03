@@ -1,0 +1,13 @@
+{
+    "name": "epic-api-fix-proxy",
+    "version": "1.0.0",
+    "description": "Proxy to redirect and modify requests to api.epicgames.dev",
+    "main": "server.js",
+    "scripts": {
+        "start": "node server.js"
+    },
+    "dependencies": {
+        "fastify": "^4.26.0",
+        "fastify-reply-from": "^5.1.0"
+    }
+}
