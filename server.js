@@ -1,56 +1,71 @@
+const Fastify = require('fastify');
+const qs = require('node:querystring');
+const { text } = require('node:stream/consumers');
+
 const fastify = require('fastify')({ logger: true });
-const replyFrom = require('fastify-reply-from');
 
-// Configuration
-const TARGET_HOST = 'api.epicgames.dev';
+fastify.register(require('@fastify/http-proxy'), {
+  upstream: 'https://api.epicgames.dev',
+  prefix: '/epic',
+  rewritePrefix: '/epic',
+  preHandler: async (request, reply) => {
+    if (request.url.includes('/epic/oauth/v2/token') && request.body) {
+      const rawBody = await text(request.body)
+      request.body = rawBody; // Reassign the body to still send it
 
-fastify.register(replyFrom);
+      const body = qs.parse(rawBody);
+      const { client_id, client_secret } = body;
+      if (client_id && client_secret) {
+        console.log("Changed Authentication from body to header since Epic only accepts that.")
+        const auth = Buffer.from(`${client_id}:${client_secret}`).toString('base64');
+        request.headers['Authorization'] = `Basic ${auth}`;
+        request.headers['content-type'] = 'application/x-www-form-urlencoded';
+      }
+    }
+  },
+  replyOptions: {
+    rewriteRequestHeaders: (originalReq, headers) => {
+      // Disable GZIP/compression for the route we want to read.
+      if (originalReq.url.includes('/epic/oauth/v2/.well-known/openid-configuration')) {
+        delete headers['accept-encoding'];
+      }
+      return headers;
+    },
+    onResponse: async (request, reply, res) => {
+      if (request.url.includes('/epic/oauth/v2/.well-known/openid-configuration')) {
+        let body = await text(res.stream);
+        body = body.replace(/api\.epicgames\.dev/g, request.hostname);
+        try { // Add auth method supported
+          const jsonBody = JSON.parse(body);
+          if (!jsonBody.token_endpoint_auth_methods_supported) {
+            jsonBody.token_endpoint_auth_methods_supported = 'client_secret_basic';
+          }
+          body = JSON.stringify(jsonBody);
+        } catch (err) { } // We dont care if it fails
 
-// Middleware
-fastify.all('*', async (request, reply) => {
-  const url = new URL(request.url, `https://api.epicgames.dev`);
-
-  if (url.pathname === '/epic/oauth/v2/.well-known/openid-configuration') {
-    // Modify epic´s openid-configuration to look like ours (proxied)
-    if (request.body && typeof request.body === 'object') {
-      // Replace paths to those of this fake api
-      for (const key in request.body) {
-        if (typeof request.body[key] === 'string') {
-          request.body[key] = request.body[key].replace('api.epicgames.dev/epic/oauth/v2', 'lab.piperift.com/epic');
+        reply.code(res.statusCode);
+        for (const [key, value] of Object.entries(res.headers)) {
+          const lowerKey = key.toLowerCase();
+          if (
+            lowerKey !== 'content-length' &&
+            lowerKey !== 'transfer-encoding' &&
+            lowerKey !== 'content-encoding'
+          ) {
+            reply.header(key, value);
+          }
         }
+        reply.send(body);
       }
-
-      // May not be needed but add this if missing
-      if (!request.body.token_endpoint_auth_methods_supported) {
-        request.body["token_endpoint_auth_methods_supported"] = "client_secret_basic";
+      else {
+        reply.send(res.stream);
       }
     }
   }
-  else if (url.pathname === '/epic/api/oauth/v2/token') {
-    // If auth header is missing, try to find it in the body
-    if (!request.headers['Authorization'] && request.body && typeof request.body === 'object' && request.body.client_id && request.body.client_secret) {
-      request.headers['Authorization'] = `Basic ${Buffer.from(`${request.body.client_id}:${request.body.client_secret}`).toString('base64')}`;
-      delete request.body.client_id;
-      delete request.body.client_secret;
-    }
-  }
-
-  // Prevent Epic from rejecting the request due to the wrong Host header
-  request.headers["Host"] = "api.epicgames.dev"
-
-  // Proxy the request
-  // We use request.url to maintain the path and query
-  return reply.from(`https://api.epicgames.dev${request.url}`, {
-    method: request.method,
-    headers: request.headers,
-    body: request.body,
-  });
 });
-
 
 const start = async () => {
   try {
-    await fastify.listen({ port: process.env.PORT || 3000, host: '0.0.0.0' });
+    await fastify.listen({ port: process.env.PORT || 3011, host: '0.0.0.0' });
     console.log(`Proxy server listening on ${fastify.server.address().port}`);
   } catch (err) {
     fastify.log.error(err);
