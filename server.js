@@ -34,14 +34,21 @@ fastify.register(require('@fastify/http-proxy'), {
     onResponse: async (request, reply, res) => {
       if (request.url.includes('/epic/oauth/v2/.well-known/openid-configuration')) {
         let body = await text(res.stream);
-        body = body.replace(/api\.epicgames\.dev/g, request.hostname);
-        try { // Add auth method supported
-          const jsonBody = JSON.parse(body);
-          if (!jsonBody.token_endpoint_auth_methods_supported) {
-            jsonBody.token_endpoint_auth_methods_supported = 'client_secret_basic';
+        let json = JSON.parse(body);
+        for (const key in json) {
+          // Skip the issuer field to prevent JWT validation errors
+          if (key === 'issuer') continue;
+
+          const value = json[key];
+          if (typeof value === 'string') {
+            json[key] = value.replace(/api\.epicgames\.dev/g, request.hostname);
           }
-          body = JSON.stringify(jsonBody);
-        } catch (err) { } // We dont care if it fails
+        }
+        // Add auth method supported
+        if (!json.token_endpoint_auth_methods_supported) {
+          json.token_endpoint_auth_methods_supported = 'client_secret_basic';
+        }
+        body = JSON.stringify(json)
 
         reply.code(res.statusCode);
         for (const [key, value] of Object.entries(res.headers)) {
